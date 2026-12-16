@@ -1,0 +1,112 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>吉美蜜餞 訂購單</title>
+<style>
+:root{--bg:#faf6f1;--card:#fff;--ink:#2d2230;--mut:#7a6d7f;--pri:#7b2d54;--pri2:#f3e3ec;--line:#e8dde2;--ok:#2e7d4f;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1620;--card:#262029;--ink:#f1e9f1;--mut:#a899ad;--pri:#e08bb5;--pri2:#3a2635;--line:#3a3040;--ok:#6fcf97;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Noto Sans TC",sans-serif;padding-bottom:90px}
+.w{max-width:720px;margin:0 auto;padding:0 16px}
+h1{font-size:1.5rem;margin:20px 0 4px}.sub{color:var(--mut);margin:0 0 16px}
+.demo{background:#fff3cd;color:#664d03;padding:8px 12px;border-radius:8px;font-size:.9rem;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+label{display:block;font-weight:600;font-size:.9rem;margin:10px 0 4px}
+input,textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.row{border-bottom:1px solid var(--line);padding:10px 0}.row:last-child{border:0}
+.nm{font-weight:600}.no{color:var(--mut);font-size:.85rem}
+.sz{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.c{flex:1;min-width:92px;border:1px solid var(--line);border-radius:10px;padding:6px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+.c.on{border-color:var(--pri);background:var(--pri2)}.c.off{opacity:.4;justify-content:center;font-size:.85rem}
+.c b{font-size:.9rem}
+.c button{width:30px;height:30px;border-radius:50%;border:1px solid var(--pri);background:var(--card);color:var(--pri);font-size:1.1rem;line-height:1;cursor:pointer}
+.c .n{min-width:18px;text-align:center;font-weight:700}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px}
+.bar .in{max-width:720px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tot{font-size:1.2rem;font-weight:700}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:10px;padding:12px 22px;font:inherit;font-weight:700;cursor:pointer}
+.btn.g{background:transparent;color:var(--pri);border:1px solid var(--pri)}.btn:disabled{opacity:.5}
+.err{color:var(--bad);font-size:.9rem;min-height:1.2em}
+dialog{border:0;border-radius:14px;max-width:460px;width:92%;background:var(--card);color:var(--ink);padding:18px}
+dialog::backdrop{background:#0007}
+.ln{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+</style></head><body><div class="w">
+<h1 id="shop"></h1><p class="sub" id="pk"></p><div id="demo"></div>
+<div id="form">
+<div class="card"><label>姓名 *</label><input id="nm" autocomplete="name" maxlength="40">
+<label>電話 *</label><input id="ph" type="tel" autocomplete="tel" maxlength="20" inputmode="tel">
+<label>預計取貨日期</label><input id="pd" type="date">
+<label>備註</label><textarea id="nt" rows="2" maxlength="200"></textarea></div>
+<div class="card"><input id="q" placeholder="搜尋品名" style="margin-bottom:6px"><div id="list"></div></div>
+<div class="err" id="err"></div></div>
+<div id="done" hidden class="card"></div>
+</div>
+<div class="bar" id="bar"><div class="in"><div><div class="no" id="cnt">尚未選購</div><div class="tot" id="tot">NT$ 0</div></div>
+<button class="btn" id="go">送出訂單</button></div></div>
+<dialog id="dlg"><h3 style="margin-top:0">確認訂單</h3><div id="sum"></div>
+<div style="display:flex;gap:10px;margin-top:14px"><button class="btn g" id="back" style="flex:1">返回修改</button><button class="btn" id="ok" style="flex:1">確認送出</button></div></dialog>
+<script src="config.js"></script><script src="products.js"></script>
+<script type="module">
+const $=s=>document.querySelector(s), P=PRODUCTS, qty={};
+$("#shop").textContent=SHOP_NAME+" 訂購單"; $("#pk").textContent=PICKUP_NOTE+" 每格金額為購買金額，可重複點 + 加購多份。";
+document.title=SHOP_NAME+" 訂購單";
+const cfg=window.FIREBASE_CONFIG;
+if(!cfg) $("#demo").innerHTML='<div class="demo">試用模式：訂單只存在這台裝置，尚未連到雲端。</div>';
+const today=new Date(); today.setMinutes(today.getMinutes()-today.getTimezoneOffset());
+$("#pd").min=today.toISOString().slice(0,10);
+function render(){
+  const k=$("#q").value.trim(), L=$("#list"); L.innerHTML="";
+  for(const p of P){
+    if(k&&!p.name.includes(k)) continue;
+    const r=document.createElement("div"); r.className="row";
+    r.innerHTML=`<div class="nm">${p.id}. ${p.name}${p.pack?' <span class="no">（每包）</span>':''}${p.sizes.length?'':' <span class="no">（目前缺貨）</span>'}</div><div class="sz"></div>`;
+    const z=r.querySelector(".sz");
+    for(const s of [50,100,200]){
+      if(p.pack&&s!==50) continue;
+      const c=document.createElement("div"), ok=p.sizes.includes(s), n=qty[p.id+"-"+s]||0;
+      c.className="c"+(ok?(n?" on":""):" off");
+      if(!ok){c.textContent=s+"元 不販售";}
+      else{c.innerHTML=`<button data-d="-1" ${n?"":"hidden"}>−</button><span><b>${s}元</b>${n?` <span class="n">×${n}</span>`:""}</span><button data-d="1">+</button>`;
+        c.onclick=e=>{const d=e.target.dataset.d; if(!d)return; const key=p.id+"-"+s; qty[key]=Math.max(0,Math.min(99,(qty[key]||0)+ +d)); if(!qty[key])delete qty[key]; render(); sum();};}
+      z.appendChild(c);
+    }
+    L.appendChild(r);
+  }
+}
+function items(){return Object.entries(qty).map(([k,q])=>{const[id,s]=k.split("-").map(Number);return{id,name:P[id-1].name,size:s,qty:q}}).sort((a,b)=>a.id-b.id||a.size-b.size)}
+function total(it){return it.reduce((a,x)=>a+x.size*x.qty,0)}
+function sum(){const it=items(),t=total(it);$("#tot").textContent="NT$ "+t.toLocaleString();$("#cnt").textContent=it.length?`已選 ${it.reduce((a,x)=>a+x.qty,0)} 份`:"尚未選購"}
+$("#q").oninput=render; render(); sum();
+let backend;
+async function getBackend(){
+  if(backend) return backend;
+  if(!cfg){ backend={save:async o=>{const a=JSON.parse(localStorage.getItem("plum-orders")||"[]");a.push({...o,id:"L"+Date.now(),createdAt:Date.now()});localStorage.setItem("plum-orders",JSON.stringify(a))}}; return backend;}
+  const V="10.12.2",app=await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`),fs=await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+  const db=fs.getFirestore(app.initializeApp(cfg));
+  backend={save:o=>fs.addDoc(fs.collection(db,"orders"),{...o,createdAt:fs.serverTimestamp()})}; return backend;
+}
+const dlg=$("#dlg"); let cur;
+$("#go").onclick=()=>{
+  const name=$("#nm").value.trim(),ph=$("#ph").value.trim(),it=items(),e=$("#err");e.textContent="";
+  if(!name) return e.textContent="請填姓名", $("#nm").focus();
+  if(ph.replace(/\D/g,"").length<8) return e.textContent="請填正確的電話", $("#ph").focus();
+  if(!it.length) return e.textContent="請至少選購一項商品";
+  cur={name,phone:ph,pickup:$("#pd").value,note:$("#nt").value.trim(),items:it,total:total(it),status:"新訂單"};
+  const S=$("#sum");S.innerHTML="";
+  const add=(a,b,bold)=>{const d=document.createElement("div");d.className="ln";if(bold)d.style.fontWeight=700;d.append(Object.assign(document.createElement("span"),{textContent:a}),Object.assign(document.createElement("span"),{textContent:b}));S.appendChild(d)};
+  add("姓名",name);add("電話",ph);add("取貨日期",cur.pickup||"未填");if(cur.note)add("備註",cur.note);
+  S.appendChild(document.createElement("hr"));
+  it.forEach(x=>add(`${x.name} ${x.size}元 ×${x.qty}`,"$"+x.size*x.qty));
+  add("合計","NT$ "+cur.total.toLocaleString(),1);
+  dlg.showModal();
+};
+$("#back").onclick=()=>dlg.close();
+$("#ok").onclick=async()=>{
+  const b=$("#ok");b.disabled=true;b.textContent="送出中…";
+  try{await (await getBackend()).save(cur);dlg.close();
+    $("#form").hidden=true;$("#bar").hidden=true;const d=$("#done");d.hidden=false;
+    d.innerHTML=`<h2 style="margin-top:0;color:var(--ok)">✓ 訂單已送出</h2><p></p><button class="btn" onclick="location.reload()">再下一張訂單</button>`;
+    d.querySelector("p").textContent=`${cur.name} 您好，共 NT$ ${cur.total.toLocaleString()}。請於取貨時付款，如需更改請聯絡店家。`;
+    scrollTo(0,0);
+  }catch(err){console.error(err);dlg.close();$("#err").textContent="送出失敗，請檢查網路後再試一次。";}
+  b.disabled=false;b.textContent="確認送出";
+};
+</script></body></html>

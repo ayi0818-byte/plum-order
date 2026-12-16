@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>訂單後台</title>
+<style>
+:root{--bg:#faf6f1;--card:#fff;--ink:#2d2230;--mut:#7a6d7f;--pri:#7b2d54;--pri2:#f3e3ec;--line:#e8dde2;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1620;--card:#262029;--ink:#f1e9f1;--mut:#a899ad;--pri:#e08bb5;--pri2:#3a2635;--line:#3a3040;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Noto Sans TC",sans-serif}
+.w{max-width:980px;margin:0 auto;padding:0 16px 40px}h1{font-size:1.4rem;margin:18px 0 8px}
+.demo{background:#fff3cd;color:#664d03;padding:8px 12px;border-radius:8px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+input,select,button{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button{cursor:pointer}button.p{background:var(--pri);color:#fff;border-color:var(--pri)}button.d{color:var(--bad)}
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}.tabs button.on{background:var(--pri);color:#fff}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.hd{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:700}
+.it{color:var(--mut);margin:6px 0}.st{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;background:var(--card)}th,td{border:1px solid var(--line);padding:6px 8px;text-align:center}
+td:first-child,th:first-child{text-align:left}th{background:var(--pri2)}.sc{overflow-x:auto}
+.tag{padding:1px 8px;border-radius:99px;background:var(--pri2);font-size:.85rem}
+</style></head><body><div class="w"><h1>訂單後台</h1><div id="demo"></div>
+<div id="login" hidden class="card"><b>管理者登入</b><div class="bar" style="margin-top:8px"><input id="em" type="email" placeholder="信箱" autocomplete="username"><input id="pw" type="password" placeholder="密碼" autocomplete="current-password"><button class="p" id="li">登入</button></div><div id="lerr" style="color:var(--bad)"></div></div>
+<div id="app" hidden>
+<div class="tabs"><button data-t="o" class="on">訂單</button><button data-t="s">出貨統計</button><button id="out" style="margin-left:auto" hidden>登出</button></div>
+<div id="vo"><div class="bar"><input id="k" placeholder="搜尋姓名、電話"><select id="f"><option value="">全部狀態</option><option>新訂單</option><option>已備貨</option><option>已取貨</option><option>已取消</option></select><button id="x1">匯出訂單 CSV</button><span id="n"></span></div><div id="ol"></div></div>
+<div id="vs" hidden><div class="bar"><button id="x2">匯出統計 CSV</button><span id="sn"></span></div><div class="sc"><table id="tb"></table></div></div>
+</div></div>
+<script src="config.js"></script><script src="products.js"></script>
+<script type="module">
+const $=s=>document.querySelector(s),cfg=window.FIREBASE_CONFIG,ST=["新訂單","已備貨","已取貨","已取消"];
+let orders=[],B;
+const ms=t=>t&&t.toMillis?t.toMillis():(t||0);
+const fmt=t=>{const d=new Date(ms(t));return isNaN(d)||!ms(t)?"":`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`};
+async function start(){
+  if(!cfg){
+    $("#demo").innerHTML='<div class="demo">試用模式：只顯示這台裝置上的訂單，沒有登入保護。</div>';
+    const load=()=>{orders=JSON.parse(localStorage.getItem("plum-orders")||"[]");draw()};
+    B={upd:async(id,f)=>{const a=JSON.parse(localStorage.getItem("plum-orders")||"[]");Object.assign(a.find(o=>o.id===id)||{},f);localStorage.setItem("plum-orders",JSON.stringify(a));load()},
+       del:async id=>{localStorage.setItem("plum-orders",JSON.stringify(JSON.parse(localStorage.getItem("plum-orders")||"[]").filter(o=>o.id!==id)));load()}};
+    $("#app").hidden=false;load();return;}
+  const V="10.12.2",ap=await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`),fs=await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`),au=await import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`);
+  const app=ap.initializeApp(cfg),db=fs.getFirestore(app),auth=au.getAuth(app);let un;
+  B={upd:(id,f)=>fs.updateDoc(fs.doc(db,"orders",id),f),del:id=>fs.deleteDoc(fs.doc(db,"orders",id))};
+  $("#li").onclick=()=>au.signInWithEmailAndPassword(auth,$("#em").value.trim(),$("#pw").value).catch(()=>$("#lerr").textContent="登入失敗，請檢查信箱和密碼");
+  $("#out").onclick=()=>au.signOut(auth);$("#out").hidden=false;
+  au.onAuthStateChanged(auth,u=>{
+    if(un){un();un=null}
+    $("#login").hidden=!!u;$("#app").hidden=!u;if(!u){orders=[];return}
+    un=fs.onSnapshot(fs.query(fs.collection(db,"orders"),fs.orderBy("createdAt","desc")),s=>{orders=s.docs.map(d=>({...d.data(),id:d.id}));draw()},e=>{console.error(e);$("#n").textContent="讀取失敗：沒有權限"});
+  });
+}
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function draw(){
+  const k=$("#k").value.trim(),f=$("#f").value,L=$("#ol");L.innerHTML="";
+  const list=orders.slice().sort((a,b)=>ms(b.createdAt)-ms(a.createdAt)).filter(o=>(!f||o.status===f)&&(!k||(o.name||"").includes(k)||(o.phone||"").includes(k)));
+  $("#n").textContent=`${list.length} 筆`;
+  for(const o of list){
+    const c=el("div","card"),h=el("div","hd");
+    h.append(el("span","",`${o.name}　${o.phone}`),el("span","",`NT$ ${Number(o.total).toLocaleString()}`));
+    const it=el("div","it",(o.items||[]).map(x=>`${x.name} ${x.size}元×${x.qty}`).join("、"));
+    const m=el("div","it",`${fmt(o.createdAt)} 下單｜取貨：${o.pickup||"未填"}${o.note?"｜備註："+o.note:""}`);
+    const s=el("div","st"),sel=el("select");ST.forEach(v=>{const op=el("option","",v);if(v===o.status)op.selected=true;sel.append(op)});
+    sel.onchange=()=>B.upd(o.id,{status:sel.value});
+    const d=el("button","d","刪除");d.onclick=()=>{if(confirm(`刪除 ${o.name} 的訂單？無法復原`))B.del(o.id)};
+    s.append(sel,d);c.append(h,it,m,s);L.append(c);
+  }
+  stats();
+}
+function agg(){const r={};let cust=0,tot=0;
+  for(const o of orders){if(o.status==="已取消")continue;cust++;tot+=Number(o.total)||0;
+    for(const x of o.items||[]){const a=r[x.id]||(r[x.id]={50:0,100:0,200:0});a[x.size]=(a[x.size]||0)+x.qty}}
+  return{r,cust,tot}}
+function stats(){const{r,cust,tot}=agg(),T=$("#tb");T.innerHTML="";
+  $("#sn").textContent=`${cust} 位客人（不含已取消）｜合計 NT$ ${tot.toLocaleString()}`;
+  const hr=el("tr");["品項","50元","100元","200元","小計(元)"].forEach(t=>hr.append(el("th","",t)));T.append(hr);
+  for(const p of PRODUCTS){const a=r[p.id];if(!a)continue;const tr=el("tr");
+    tr.append(el("td","",`${p.id}. ${p.name}`),el("td","",a[50]||""),el("td","",a[100]||""),el("td","",a[200]||""),el("td","",a[50]*50+a[100]*100+a[200]*200));T.append(tr)}
+  if(T.rows.length===1){const tr=el("tr"),td=el("td","","目前沒有訂單");td.colSpan=5;tr.append(td);T.append(tr)}}
+const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+function dl(name,rows){const b=new Blob(["﻿"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+const day=()=>new Date().toISOString().slice(0,10);
+$("#x1").onclick=()=>dl(`訂單_${day()}.csv`,[["下單時間","姓名","電話","取貨日期","狀態","明細","合計","備註"],...orders.map(o=>[fmt(o.createdAt),o.name,o.phone,o.pickup,o.status,(o.items||[]).map(x=>`${x.name} ${x.size}元×${x.qty}`).join("；"),o.total,o.note])]);
+$("#x2").onclick=()=>{const{r}=agg();dl(`出貨統計_${day()}.csv`,[["品項","50元份數","100元份數","200元份數","小計(元)"],...PRODUCTS.filter(p=>r[p.id]).map(p=>{const a=r[p.id];return[`${p.id}. ${p.name}`,a[50],a[100],a[200],a[50]*50+a[100]*100+a[200]*200]})])};
+document.querySelectorAll(".tabs [data-t]").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs [data-t]").forEach(x=>x.classList.toggle("on",x===b));$("#vo").hidden=b.dataset.t!=="o";$("#vs").hidden=b.dataset.t!=="s"});
+$("#k").oninput=draw;$("#f").onchange=draw;
+if(cfg)$("#login").hidden=false;
+start();
+</script></body></html>
